@@ -878,11 +878,22 @@ def test_probe_channel_pixel_probe_sparse() -> None:
     assert any("sample read failed" in w for w in warnings)
 
 
-def test_probe_channels_read_mosaic_skips_per_z_tile_bbox() -> None:
-    """Mosaic probe must not enumerate tile bboxes for every Z×C."""
+def test_probe_channels_read_mosaic_records_tiles_per_channel() -> None:
+    """Mosaic probe reads the tile directory once per channel, not once per Z."""
     import numpy as np
 
     bbox_calls: list[dict] = []
+
+    class Tile:
+        def __init__(self, z: int, c: int):
+            self.dimension_coordinates = {"Z": z, "C": c}
+
+    class BBox:
+        def __init__(self, w: int, h: int):
+            self.x = 0
+            self.y = 0
+            self.w = w
+            self.h = h
 
     class FakeCzi:
         pixel_type = "gray16"
@@ -895,7 +906,15 @@ def test_probe_channels_read_mosaic_skips_per_z_tile_bbox() -> None:
 
         def get_all_mosaic_tile_bounding_boxes(self, **kwargs):
             bbox_calls.append(dict(kwargs))
-            return {0: type("B", (), {"x": 0, "y": 0, "w": 10, "h": 10})()}
+            channel = int(kwargs["C"])
+            tiles = {}
+            if channel == 2:
+                tiles[Tile(4, channel)] = BBox(10, 10)
+                tiles[Tile(9, channel)] = BBox(0, 0)
+            else:
+                for z in range(40):
+                    tiles[Tile(z, channel)] = BBox(10, 10)
+            return tiles
 
         def read_mosaic(self, **kwargs):
             arr = np.ones((4, 4), dtype=np.uint8)
@@ -905,14 +924,20 @@ def test_probe_channels_read_mosaic_skips_per_z_tile_bbox() -> None:
             raise AssertionError("read_image should not be needed")
 
     probe, warnings = probe_channels_read(FakeCzi(), scene=0)
-    assert bbox_calls == []
+    assert len(bbox_calls) == 3
+    assert all("Z" not in call for call in bbox_calls)
+    assert [call["C"] for call in bbox_calls] == [0, 1, 2]
     assert len(probe) == 3
     for entry in probe:
-        assert entry["sparse_z"] is False
         assert entry["z_count"] == 40
-        assert entry["z_with_data"] == list(range(40))
         assert entry["ok"] is True
-    assert warnings == []
+    assert probe[0]["sparse_z"] is False
+    assert probe[0]["z_with_data"] == list(range(40))
+    assert probe[1]["sparse_z"] is False
+    assert probe[1]["z_with_data"] == list(range(40))
+    assert probe[2]["sparse_z"] is True
+    assert probe[2]["z_with_data"] == [4]
+    assert any("Channel 2:" in w for w in warnings)
 
 
 def test_probe_channels_read_skips_tile_composite_fallback() -> None:
@@ -962,7 +987,7 @@ def test_probe_channels_read_skips_tile_composite_fallback() -> None:
             }
 
     probe, warnings = probe_channels_read(FakeCzi(), scene=0)
-    assert tile_bbox_calls == 0
+    assert tile_bbox_calls == 2
     assert tile_read_calls == 0
     assert all(entry["ok"] is False for entry in probe)
     assert any("sample read failed" in w for w in warnings)

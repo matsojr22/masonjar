@@ -1128,13 +1128,75 @@ def _is_unsupported_pixel_type_error(exc: BaseException) -> bool:
     return "pixel type" in msg or "pixeltype" in msg or "unknown type" in msg
 
 
-def probe_channels_read(czi, scene: int = 0) -> tuple[list[dict[str, Any]], list[str]]:
-    """Per-channel sample read for CZI probe (cheap sparse-Z for mosaics).
+def _tile_z_index(tile_key: Any) -> int | None:
+    """File Z index from a mosaic tile-directory key, when the key carries one."""
+    coords = getattr(tile_key, "dimension_coordinates", None)
+    if coords is None and isinstance(tile_key, Mapping):
+        coords = tile_key.get("dimension_coordinates", tile_key)
+    if coords is None:
+        return None
+    try:
+        items = dict(coords)
+    except Exception:
+        return None
+    raw = None
+    for key, value in items.items():
+        if str(key).upper() == "Z":
+            raw = value
+            break
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
 
-    Non-mosaic files still run the full per-Z subblock scan (cheap). Mosaic
-    multi-Z files skip O(Z×C) ``get_all_mosaic_tile_bounding_boxes`` at probe
-    time and assume dense Z — extract re-runs sparse-Z detection authoritatively.
-    Sample reads never fall through to full-resolution tile composite.
+
+def mosaic_z_indices_with_tiles(czi, scene: int, channel: int, all_z: list[int]) -> list[int]:
+    """Z indexes with a positive-size mosaic tile for this channel.
+
+    One ``get_all_mosaic_tile_bounding_boxes`` call per channel (no Z filter).
+    An empty result or a directory we cannot read falls back to every file Z.
+    """
+    fallback = list(all_z) if all_z else [0]
+    get_tiles = getattr(czi, "get_all_mosaic_tile_bounding_boxes", None)
+    if not callable(get_tiles):
+        return fallback
+    blocks = normalized_dim_blocks(czi)
+    s_count = dim_size(blocks[0], "S") if blocks else 1
+    lookup: dict[str, Any] = {"C": channel}
+    if s_count > 1:
+        lookup["S"] = scene
+    try:
+        tiles = get_tiles(**lookup) or {}
+    except Exception:
+        return fallback
+    if not tiles:
+        return fallback
+    found: set[int] = set()
+    for key, bbox in tiles.items():
+        w, h = bbox_width_height(bbox)
+        if w <= 0 or h <= 0:
+            continue
+        z = _tile_z_index(key)
+        if z is None:
+            continue
+        found.add(z)
+    if not found:
+        return fallback
+    if all_z:
+        ordered = [z for z in all_z if z in found]
+        if ordered:
+            return ordered
+    return sorted(found)
+
+
+def probe_channels_read(czi, scene: int = 0) -> tuple[list[dict[str, Any]], list[str]]:
+    """Per-channel sample read for CZI probe.
+
+    Mosaic files take one tile-directory read per channel and keep the Z
+    indexes that have a tile. Non-mosaic files still use the per-Z subblock
+    scan. Sample reads never fall through to full-resolution tile composite.
     """
     warnings: list[str] = []
     pixel_type = ""
@@ -1149,12 +1211,10 @@ def probe_channels_read(czi, scene: int = 0) -> tuple[list[dict[str, Any]], list
     channel_pixel_probe: list[dict[str, Any]] = []
     for cidx in channel_indices_from_czi(czi):
         if is_mosaic:
-            # Assume dense Z at probe; extract does the real sparse scan.
-            z_with_data = list(all_z) if all_z else [0]
-            sparse = False
+            z_with_data = mosaic_z_indices_with_tiles(czi, scene, cidx, all_z)
         else:
             z_with_data = z_indices_with_data(czi, scene, cidx, log_sparse=False)
-            sparse = len(z_with_data) < z_total
+        sparse = len(z_with_data) < z_total if z_total else False
         sample_z = z_with_data[len(z_with_data) // 2] if z_with_data else 0
         entry: dict[str, Any] = {
             "index": cidx,

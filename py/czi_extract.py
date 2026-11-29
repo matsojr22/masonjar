@@ -864,6 +864,27 @@ def main() -> int:
         try:
             czi = get_czi(czi_path)
             z_idxs = z_indices_with_data(czi, scene_index, channel_index)
+            z_start = ch.get("z_start")
+            z_end = ch.get("z_end")
+            if z_start is not None and z_end is not None:
+                try:
+                    lo = int(z_start)
+                    hi = int(z_end)
+                except (TypeError, ValueError):
+                    lo = hi = None
+                if lo is not None and hi is not None:
+                    if lo > hi:
+                        lo, hi = hi, lo
+                    kept = [z for z in z_idxs if lo <= int(z) <= hi]
+                    emit_log(
+                        f"  Z range {lo + 1} to {hi + 1}: keeping {len(kept)} of {len(z_idxs)} plane(s)"
+                    )
+                    z_idxs = kept
+            if not z_idxs:
+                raise RuntimeError(
+                    f"No Z planes remain for {slice_id} ch {channel_index} "
+                    f"after the selected range"
+                )
             out_path = original_scans_path(bundle_root, ch, slice_id)
             preview_path = None
             if role == ROLE_DAPI:

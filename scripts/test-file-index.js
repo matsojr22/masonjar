@@ -371,6 +371,44 @@ function testFullIndexKeepsEveryMaxLeaf() {
 	});
 }
 
+function testActiveLeafIsStampedAndPreserved() {
+	var bundle = helpers.tmpDir("mj-active-leaf-");
+	var roles = pipelineRuns.CANONICAL_ROLES;
+	var meta = path.join(bundle, ".masonjar");
+	var runA = path.join(bundle, roles.max, "m2achr", "max", "runA");
+	var runB = path.join(bundle, roles.max, "m2achr", "sharpen", "runEq");
+	fs.mkdirSync(runA, { recursive: true });
+	fs.mkdirSync(runB, { recursive: true });
+	helpers.touchImage(runA, "M466_s005.tif");
+	helpers.touchImage(runB, "M466_s005.tif");
+	var activeRuns = pipelineRuns.defaultActiveRuns();
+	activeRuns.max = "m2achr/max/runA";
+	return fileIndex
+		.buildFileIndex(bundle, roles, { activeRuns: activeRuns })
+		.then(function (index) {
+			assert.strictEqual(index.active.max, "m2achr/max/runA");
+			fileIndex.writeFileIndex(bundle, meta, index);
+			fileIndex.recordLeaf(bundle, meta, {
+				absDir: runB,
+				role: "max",
+				leafRel: "m2achr/sharpen/runEq",
+			});
+			var afterRecord = fileIndex.readFileIndex(bundle, meta);
+			assert.strictEqual(afterRecord.active.max, "m2achr/max/runA");
+			assert.ok(fileIndex.leafRecord(afterRecord, "max", "m2achr/max/runA"));
+			assert.ok(fileIndex.leafRecord(afterRecord, "max", "m2achr/sharpen/runEq"));
+			fileIndex.setActiveLeaf(bundle, meta, "max", "m2achr/sharpen/runEq");
+			var selected = fileIndex.readFileIndex(bundle, meta);
+			assert.strictEqual(selected.active.max, "m2achr/sharpen/runEq");
+			assert.ok(fileIndex.leafRecord(selected, "max", "m2achr/max/runA"));
+			var report = fileIndex.computeMatchReport(selected, ["max"], {
+				activeRuns: { max: "m2achr/max/runA" },
+			});
+			assert.strictEqual(report.bySlice.M466_s005.roles.max.leafRel, "m2achr/sharpen/runEq");
+			helpers.rmDir(bundle);
+		});
+}
+
 var tests = [
 	testSliceIdFromFilename,
 	testListImageFiles,
@@ -383,6 +421,7 @@ var tests = [
 	testSlicesRoleIndexesActiveRunOnly,
 	testSlicesRoleIgnoresWarpedTiffs,
 	testFullIndexKeepsEveryMaxLeaf,
+	testActiveLeafIsStampedAndPreserved,
 ];
 
 function runAll() {

@@ -399,7 +399,7 @@ function outputExistsForSlice(bundleRoot, stepId, sliceId, roles, activeRuns) {
 		return false;
 	}
 	activeRuns = activeRuns || null;
-	var activeRel = activeRuns && activeRuns[cfg.role] ? String(activeRuns[cfg.role]) : "";
+	var activeRel = currentLeafRel(bundleRoot, cfg.role, activeRuns);
 	var indexed = indexedSliceOnLeaf(bundleRoot, cfg.role, activeRel, sliceId);
 	if (indexed != null) {
 		return indexed;
@@ -677,7 +677,7 @@ function computeMatchReport(index, activeRoles, options) {
 		if (activeRoles.indexOf(rec.role) < 0) {
 			continue;
 		}
-		if (!fileOnActiveLeaf(rec, options.activeRuns)) {
+		if (!fileOnActiveLeaf(rec, effectiveActiveRuns(index, options.activeRuns))) {
 			continue;
 		}
 		if (!bySlice[rec.sliceId]) {
@@ -833,15 +833,46 @@ function buildPreviewIndexFromSources(sources, options) {
 	});
 }
 
+function normalizeLeafRel(rel) {
+	return String(rel || "")
+		.replace(/\\/g, "/")
+		.replace(/^\/+|\/+$/g, "");
+}
+
+function effectiveActiveRuns(index, passed) {
+	var out = {};
+	var fromProject = passed || {};
+	var fromIndex = (index && index.active) || {};
+	var seen = {};
+	var sources = [fromProject, fromIndex];
+	for (var s = 0; s < sources.length; s++) {
+		var keys = Object.keys(sources[s]);
+		for (var i = 0; i < keys.length; i++) {
+			seen[keys[i]] = true;
+		}
+	}
+	var roles = Object.keys(seen);
+	for (var r = 0; r < roles.length; r++) {
+		var role = roles[r];
+		var indexed = normalizeLeafRel(fromIndex[role]);
+		var projectRel = normalizeLeafRel(fromProject[role]);
+		var chosen = indexed || projectRel;
+		if (chosen) {
+			out[role] = chosen;
+		}
+	}
+	return out;
+}
+
 function fileOnActiveLeaf(rec, activeRuns) {
 	if (!activeRuns || !rec || !rec.leafRel) {
 		return true;
 	}
-	var active = String(activeRuns[rec.role] || "").replace(/\\/g, "/");
+	var active = normalizeLeafRel(activeRuns[rec.role]);
 	if (!active) {
 		return true;
 	}
-	return String(rec.leafRel).replace(/\\/g, "/") === active;
+	return normalizeLeafRel(rec.leafRel) === active;
 }
 
 function listImageFilesRecursive(dir, maxDepth) {
@@ -1269,6 +1300,7 @@ function buildFileIndex(bundleRoot, roles, options) {
 			bundle_root: bundleRoot,
 			files: files,
 			leaves: leafRecords,
+			active: activeMapFromRuns(options.activeRuns, leafRecords),
 		};
 	});
 }
@@ -1376,7 +1408,53 @@ function emptyIndex(bundleRoot) {
 		bundle_root: bundleRoot,
 		files: [],
 		leaves: [],
+		active: {},
 	};
+}
+
+function activeMapFromRuns(activeRuns, leafRecords) {
+	var active = {};
+	if (!activeRuns) {
+		return active;
+	}
+	var keys = Object.keys(activeRuns);
+	for (var i = 0; i < keys.length; i++) {
+		var role = keys[i];
+		var rel = normalizeLeafRel(activeRuns[role]);
+		if (!rel) {
+			continue;
+		}
+		var scout = false;
+		var rows = leafRecords || [];
+		for (var r = 0; r < rows.length; r++) {
+			if (
+				rows[r].role === role &&
+				normalizeLeafRel(rows[r].leafRel) === rel &&
+				rows[r].qcScout
+			) {
+				scout = true;
+				break;
+			}
+		}
+		if (!scout) {
+			active[role] = rel;
+		}
+	}
+	return active;
+}
+
+function currentLeafRel(bundleRoot, role, fallbackRuns) {
+	var indexed = "";
+	if (bundleRoot && role) {
+		var index = readFileIndex(bundleRoot, path.join(bundleRoot, ".masonjar"));
+		if (index && index.version >= 2 && index.active) {
+			indexed = normalizeLeafRel(index.active[role]);
+		}
+	}
+	if (indexed) {
+		return indexed;
+	}
+	return fallbackRuns ? normalizeLeafRel(fallbackRuns[role]) : "";
 }
 
 function loadOrEmptyIndex(bundleRoot, metaDirPath) {
@@ -1386,6 +1464,9 @@ function loadOrEmptyIndex(bundleRoot, metaDirPath) {
 	}
 	if (!Array.isArray(index.leaves)) {
 		index.leaves = [];
+	}
+	if (!index.active || typeof index.active !== "object" || Array.isArray(index.active)) {
+		index.active = {};
 	}
 	index.version = FILE_INDEX_VERSION;
 	return index;
@@ -1519,6 +1600,27 @@ function recordLeaf(bundleRoot, metaDirPath, spec) {
 		files: sectionFiles,
 		mtime: Date.now(),
 	});
+	if (spec.select && !spec.qcScout) {
+		index.active[role] = leafRel;
+	}
+	return saveIndex(bundleRoot, metaDirPath, index);
+}
+
+function setActiveLeaf(bundleRoot, metaDirPath, role, leafRel) {
+	if (!bundleRoot || !metaDirPath || !role) {
+		throw new Error("setActiveLeaf needs a bundle, an index directory, and a role");
+	}
+	var index = loadOrEmptyIndex(bundleRoot, metaDirPath);
+	var rel = normalizeLeafRel(leafRel);
+	if (!rel) {
+		delete index.active[role];
+		return saveIndex(bundleRoot, metaDirPath, index);
+	}
+	var existing = leafRecord(index, role, rel);
+	if (existing && existing.qcScout) {
+		return index;
+	}
+	index.active[role] = rel;
 	return saveIndex(bundleRoot, metaDirPath, index);
 }
 
@@ -1655,6 +1757,7 @@ module.exports = {
 	resolveOutputLeafDir: resolveOutputLeafDir,
 	listPredictionPklRecords: listPredictionPklRecords,
 	recordLeaf: recordLeaf,
+	setActiveLeaf: setActiveLeaf,
 	updateFiles: updateFiles,
 	removeLeaf: removeLeaf,
 	fileForSlice: fileForSlice,

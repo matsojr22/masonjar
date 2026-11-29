@@ -647,6 +647,20 @@ function setActiveRunRelForRole(role, rel) {
 		}
 	}
 	projectModule().saveProjectJson();
+	try {
+		var fileIndex = require("./file_index");
+		var bundleRoot = projectModule().getBundleRoot();
+		if (bundleRoot) {
+			fileIndex.setActiveLeaf(
+				bundleRoot,
+				path.join(bundleRoot, ".masonjar"),
+				role,
+				rel,
+			);
+		}
+	} catch (indexErr) {
+		console.warn("[pipeline_runs] index active leaf:", indexErr);
+	}
 	return true;
 }
 
@@ -733,8 +747,23 @@ function resolveActiveRunLeafAbsForBundle(bundleRoot, roles, processing, role) {
 	if (!base || !isOutputRole(role)) {
 		return base;
 	}
-	var active = migrateActiveRuns(processing || null);
-	var rel = (active && active[role]) || "";
+	var rel = "";
+	try {
+		var fileIndex = require("./file_index");
+		var index = fileIndex.readFileIndex(
+			bundleRoot,
+			path.join(bundleRoot, ".masonjar"),
+		);
+		if (index && index.active && index.active[role]) {
+			rel = normalizeRelPath(index.active[role]);
+		}
+	} catch (_indexErr) {
+		rel = "";
+	}
+	if (!rel) {
+		var active = migrateActiveRuns(processing || null);
+		rel = (active && active[role]) || "";
+	}
 	if (!rel) {
 		return base;
 	}

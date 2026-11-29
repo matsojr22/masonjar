@@ -247,6 +247,9 @@ function commitBatchStep(bundleRoot, stepId, outputAbs, leafRel) {
 			spec,
 			{ outputAbs: outputAbs, leafRel: leafRel, bundleRoot: bundleRoot, qcScout: spec.qcScout },
 		);
+		if (!spec.qcScout && leafRel) {
+			fileIndex.setActiveLeaf(bundleRoot, metaDir(bundleRoot), spec.role, leafRel);
+		}
 		return { ok: true };
 	}
 	if (spec.action === "updateFiles") {

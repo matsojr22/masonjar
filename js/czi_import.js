@@ -718,8 +718,84 @@ function hasLikelyUnstitchedMosaic(files) {
 	return false;
 }
 
+function zPlanesForProbeChannel(file, ch) {
+	var raw = ch && ch.z_with_data;
+	var planes = [];
+	var seen = {};
+	if (Array.isArray(raw)) {
+		for (var i = 0; i < raw.length; i++) {
+			var n = Number(raw[i]);
+			if (!isFinite(n)) {
+				continue;
+			}
+			var z = Math.round(n);
+			if (!seen[z]) {
+				seen[z] = true;
+				planes.push(z);
+			}
+		}
+	}
+	if (!planes.length) {
+		var count = Number(
+			ch && ch.z_count != null ? ch.z_count : file && file.z_count,
+		);
+		if (!isFinite(count) || count < 1) {
+			count = 1;
+		}
+		for (var zi = 0; zi < count; zi++) {
+			planes.push(zi);
+		}
+	}
+	planes.sort(function (a, b) {
+		return a - b;
+	});
+	return planes;
+}
+
+function previousChannelRange(existing, fileKey, index) {
+	var rows = existing || [];
+	for (var i = 0; i < rows.length; i++) {
+		if (String(rows[i].file || "") === String(fileKey) && Number(rows[i].index) === Number(index)) {
+			return rows[i];
+		}
+	}
+	return null;
+}
+
+function applyZRangeToChannel(channel, globalStart, globalEnd) {
+	var planes = (channel && channel.z_planes) || [];
+	var start = Number(globalStart);
+	var end = Number(globalEnd);
+	if (!isFinite(start) || !isFinite(end) || !planes.length) {
+		return channel;
+	}
+	if (start > end) {
+		var swap = start;
+		start = end;
+		end = swap;
+	}
+	var overlap = [];
+	for (var i = 0; i < planes.length; i++) {
+		var z = Number(planes[i]);
+		if (z >= start && z <= end) {
+			overlap.push(z);
+		}
+	}
+	overlap.sort(function (a, b) {
+		return a - b;
+	});
+	if (!overlap.length) {
+		channel.keep = false;
+		return channel;
+	}
+	channel.z_start = overlap[0];
+	channel.z_end = overlap[overlap.length - 1];
+	return channel;
+}
+
 function rebuildChannelsFromFiles(cziImport) {
 	var files = cziImport.files || [];
+	var previous = cziImport.channels || [];
 	var channels = [];
 	for (var i = 0; i < files.length; i++) {
 		var file = files[i];
@@ -729,13 +805,34 @@ function rebuildChannelsFromFiles(cziImport) {
 		var chans = file.channels || [];
 		for (var c = 0; c < chans.length; c++) {
 			var ch = chans[c];
+			var fileKey = file.path || file.basename;
+			var planes = zPlanesForProbeChannel(file, ch);
+			var prior = previousChannelRange(previous, fileKey, ch.index);
+			var zStart = planes[0];
+			var zEnd = planes[planes.length - 1];
+			if (
+				prior &&
+				planes.indexOf(Number(prior.z_start)) >= 0 &&
+				planes.indexOf(Number(prior.z_end)) >= 0
+			) {
+				zStart = Number(prior.z_start);
+				zEnd = Number(prior.z_end);
+				if (zStart > zEnd) {
+					var swap = zStart;
+					zStart = zEnd;
+					zEnd = swap;
+				}
+			}
 			channels.push({
-				file: file.path || file.basename,
+				file: fileKey,
 				index: ch.index,
 				label: ch.label || "",
 				role: ch.suggested_role || suggestRoleFromLabel(ch.label),
 				other_name: "",
 				keep: true,
+				z_planes: planes,
+				z_start: zStart,
+				z_end: zEnd,
 			});
 		}
 	}
@@ -1332,6 +1429,8 @@ function fingerprintPayload(cziImport) {
 				role: ch.role,
 				other_name: ch.other_name || "",
 				keep: true,
+				z_start: ch.z_start,
+				z_end: ch.z_end,
 			};
 		})
 		.sort(function (a, b) {
@@ -2419,6 +2518,8 @@ module.exports = {
 	suggestRoleFromLabel: suggestRoleFromLabel,
 	buildDefaultCziImport: buildDefaultCziImport,
 	mergeProbeIntoImport: mergeProbeIntoImport,
+	rebuildChannelsFromFiles: rebuildChannelsFromFiles,
+	applyZRangeToChannel: applyZRangeToChannel,
 	mergeProbeDirIntoImport: mergeProbeDirIntoImport,
 	buildSliceOrder: buildSliceOrder,
 	syncScenesFromSliceOrder: syncScenesFromSliceOrder,

@@ -45,6 +45,87 @@ function testMergeProbe() {
 	assert.strictEqual(imp.channel_defaults["1"].role, cziImport.ROLE_UNUSED);
 }
 
+function testZPlaneRangeFromProbe() {
+	var imp = cziImport.buildDefaultCziImport("/scans");
+	cziImport.mergeProbeIntoImport(imp, {
+		files: [
+			{
+				path: "/scans/M528.czi",
+				basename: "M528.czi",
+				z_count: 5,
+				scenes: [{ index: 0, sliceId: "M528" }],
+				channels: [
+					{
+						index: 0,
+						label: "DAPI",
+						suggested_role: "dapi",
+						z_with_data: [4],
+						z_count: 9,
+					},
+					{
+						index: 1,
+						label: "Signal",
+						suggested_role: "signal_somata",
+						z_with_data: [0, 1, 2],
+						z_count: 9,
+					},
+				],
+			},
+		],
+	});
+	assert.deepStrictEqual(imp.channels[0].z_planes, [4]);
+	assert.strictEqual(imp.channels[0].z_start, 4);
+	assert.strictEqual(imp.channels[0].z_end, 4);
+	assert.deepStrictEqual(imp.channels[1].z_planes, [0, 1, 2]);
+	assert.strictEqual(imp.channels[1].z_start, 0);
+	assert.strictEqual(imp.channels[1].z_end, 2);
+	imp.channels[1].z_start = 1;
+	imp.channels[1].z_end = 2;
+	cziImport.rebuildChannelsFromFiles(imp);
+	assert.strictEqual(imp.channels[1].z_start, 1);
+	assert.strictEqual(imp.channels[1].z_end, 2);
+	var fingerprint = cziImport.cziImportFingerprint(imp);
+	imp.channels[1].z_end = 1;
+	assert.notStrictEqual(cziImport.cziImportFingerprint(imp), fingerprint);
+}
+
+function testApplyZRangeOverlap() {
+	var only = { z_planes: [6], z_start: 6, z_end: 6, keep: true };
+	cziImport.applyZRangeToChannel(only, 4, 9);
+	assert.strictEqual(only.z_start, 6);
+	assert.strictEqual(only.z_end, 6);
+	assert.strictEqual(only.keep, true);
+
+	var full = {
+		z_planes: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+		z_start: 0,
+		z_end: 9,
+		keep: true,
+	};
+	cziImport.applyZRangeToChannel(full, 4, 9);
+	assert.strictEqual(full.z_start, 4);
+	assert.strictEqual(full.z_end, 9);
+	assert.strictEqual(full.keep, true);
+
+	var inside = { z_planes: [0, 4, 7, 12], z_start: 0, z_end: 12, keep: true };
+	cziImport.applyZRangeToChannel(inside, 4, 9);
+	assert.strictEqual(inside.z_start, 4);
+	assert.strictEqual(inside.z_end, 7);
+	assert.strictEqual(inside.keep, true);
+
+	var miss = { z_planes: [6], z_start: 6, z_end: 6, keep: true };
+	cziImport.applyZRangeToChannel(miss, 3, 5);
+	assert.strictEqual(miss.keep, false);
+	assert.strictEqual(miss.z_start, 6);
+	assert.strictEqual(miss.z_end, 6);
+
+	var excluded = { z_planes: [6], z_start: 6, z_end: 6, keep: false };
+	cziImport.applyZRangeToChannel(excluded, 4, 9);
+	assert.strictEqual(excluded.keep, false);
+	assert.strictEqual(excluded.z_start, 6);
+	assert.strictEqual(excluded.z_end, 6);
+}
+
 function testSanitizeOtherName() {
 	assert.strictEqual(cziImport.sanitizeOtherName(" rabies red "), "rabies_red");
 	assert.strictEqual(cziImport.sanitizeOtherName("bad/name"), "badname");
@@ -594,6 +675,8 @@ function testCountExtractWorkItems() {
 testDefaultSliceId();
 testSuggestRole();
 testMergeProbe();
+testZPlaneRangeFromProbe();
+testApplyZRangeOverlap();
 testSanitizeOtherName();
 testBranchForChannelOther();
 testApplyChannelDefaults();

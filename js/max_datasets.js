@@ -222,7 +222,16 @@ function defaultDatasetForBranch(bundleRoot, branch, opts) {
 	}
 	var savedRel = opts.savedRel || "";
 	var activeRel = "";
-	if (project.isActive()) {
+	try {
+		var fileIndex = require("./file_index");
+		var indexed = fileIndex.readFileIndex(bundleRoot, path.join(bundleRoot, ".masonjar"));
+		if (indexed && indexed.active && indexed.active.max) {
+			activeRel = String(indexed.active.max).replace(/\\/g, "/");
+		}
+	} catch (_indexErr) {
+		activeRel = "";
+	}
+	if (!activeRel && project.isActive()) {
 		var proj = project.getProject();
 		var processing = proj ? proj.processing : null;
 		activeRel = pipelineRuns.migrateActiveRuns(processing || null).max || "";

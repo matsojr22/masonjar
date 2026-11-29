@@ -1250,6 +1250,119 @@ function renderGlobalChannelBar() {
 	}
 }
 
+function unionZPlanes(channels) {
+	var seen = {};
+	var planes = [];
+	var rows = channels || [];
+	for (var i = 0; i < rows.length; i++) {
+		var list = rows[i].z_planes || [];
+		for (var j = 0; j < list.length; j++) {
+			var z = Number(list[j]);
+			if (!isFinite(z) || seen[z]) {
+				continue;
+			}
+			seen[z] = true;
+			planes.push(z);
+		}
+	}
+	planes.sort(function (a, b) {
+		return a - b;
+	});
+	return planes;
+}
+
+function zPlaneLabel(z) {
+	return String(Number(z) + 1);
+}
+
+function zSelectHtml(className, idx, planes, selected, minValue) {
+	var html =
+		'<select class="form-select form-select-sm ' + className + '" data-idx="' + idx + '">';
+	for (var i = 0; i < planes.length; i++) {
+		var z = planes[i];
+		if (minValue != null && z < minValue) {
+			continue;
+		}
+		html +=
+			'<option value="' +
+			z +
+			'"' +
+			(z === selected ? " selected" : "") +
+			">" +
+			zPlaneLabel(z) +
+			"</option>";
+	}
+	html += "</select>";
+	return html;
+}
+
+function renderGlobalZBar() {
+	var startSel = qs("globalZStart");
+	var endSel = qs("globalZEnd");
+	if (!startSel || !endSel) {
+		return;
+	}
+	var planes = unionZPlanes(wizardState.cziImport.channels || []);
+	var start =
+		startSel.value !== "" && planes.indexOf(Number(startSel.value)) >= 0
+			? Number(startSel.value)
+			: planes.length
+				? planes[0]
+				: 0;
+	var end =
+		endSel.value !== "" && planes.indexOf(Number(endSel.value)) >= 0
+			? Number(endSel.value)
+			: planes.length
+				? planes[planes.length - 1]
+				: 0;
+	if (start > end) {
+		end = start;
+	}
+	startSel.innerHTML = "";
+	endSel.innerHTML = "";
+	for (var i = 0; i < planes.length; i++) {
+		var z = planes[i];
+		startSel.innerHTML +=
+			'<option value="' +
+			z +
+			'"' +
+			(z === start ? " selected" : "") +
+			">" +
+			zPlaneLabel(z) +
+			"</option>";
+		if (z >= start) {
+			endSel.innerHTML +=
+				'<option value="' +
+				z +
+				'"' +
+				(z === end ? " selected" : "") +
+				">" +
+				zPlaneLabel(z) +
+				"</option>";
+		}
+	}
+}
+
+function applyGlobalZRange() {
+	var startSel = qs("globalZStart");
+	var endSel = qs("globalZEnd");
+	if (!startSel || !endSel) {
+		return;
+	}
+	var start = Number(startSel.value);
+	var end = Number(endSel.value);
+	if (start > end) {
+		var swap = start;
+		start = end;
+		end = swap;
+	}
+	var channels = wizardState.cziImport.channels || [];
+	for (var i = 0; i < channels.length; i++) {
+		cziImport.applyZRangeToChannel(channels[i], start, end);
+	}
+	renderChannelTable();
+}
+
 function applyGlobalChannelDefaults() {
 	var indexSel = qs("globalChannelIndex");
 	var roleSel = qs("globalChannelRole");
@@ -1340,6 +1453,10 @@ function renderChannelTable() {
 			(ch.label || "—") +
 			"</td><td>" +
 			roleCell +
+			"</td><td>" +
+			zSelectHtml("channel-z-start", i, ch.z_planes || [], ch.z_start, null) +
+			"</td><td>" +
+			zSelectHtml("channel-z-end", i, ch.z_planes || [], ch.z_end, ch.z_start) +
 			'</td><td><input type="checkbox" class="form-check-input channel-keep" data-idx="' +
 			i +
 			'"' +
@@ -1378,6 +1495,25 @@ function renderChannelTable() {
 			updateStep3Validation();
 		});
 	});
+	tbody.querySelectorAll(".channel-z-start").forEach(function (sel) {
+		sel.addEventListener("change", function (ev) {
+			var idx = Number(ev.target.getAttribute("data-idx"));
+			var row = wizardState.cziImport.channels[idx];
+			var start = Number(ev.target.value);
+			row.z_start = start;
+			if (Number(row.z_end) < start) {
+				row.z_end = start;
+			}
+			renderChannelTable();
+		});
+	});
+	tbody.querySelectorAll(".channel-z-end").forEach(function (sel) {
+		sel.addEventListener("change", function (ev) {
+			var idx = Number(ev.target.getAttribute("data-idx"));
+			wizardState.cziImport.channels[idx].z_end = Number(ev.target.value);
+			renderChannelTable();
+		});
+	});
 	tbody.querySelectorAll(".channel-keep").forEach(function (cb) {
 		cb.addEventListener("change", function (ev) {
 			var idx = Number(ev.target.getAttribute("data-idx"));
@@ -1387,6 +1523,7 @@ function renderChannelTable() {
 	});
 
 	renderGlobalChannelBar();
+	renderGlobalZBar();
 	renderPrimarySignalSelect();
 	syncSliceNumberingRadios();
 	syncKeepAllCheckbox();
@@ -2916,12 +3053,25 @@ function bindStep3() {
 	if (globalIndex) {
 		globalIndex.addEventListener("change", function () {
 			renderGlobalChannelBar();
+	renderGlobalZBar();
 		});
 	}
 	var applyBtn = qs("applyChannelDefaults");
 	if (applyBtn) {
 		applyBtn.addEventListener("click", function () {
 			applyGlobalChannelDefaults();
+		});
+	}
+	var applyZ = qs("applyZRange");
+	if (applyZ) {
+		applyZ.addEventListener("click", function () {
+			applyGlobalZRange();
+		});
+	}
+	var globalZStart = qs("globalZStart");
+	if (globalZStart) {
+		globalZStart.addEventListener("change", function () {
+			renderGlobalZBar();
 		});
 	}
 	var keepAll = qs("keepAllChannels");
