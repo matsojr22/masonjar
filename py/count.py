@@ -167,12 +167,33 @@ if __name__ == "__main__":
     annotation_path = Path(args.annotations.strip())
     output_path = Path(args.output.strip())
 
-    annotation_files = [
-        name for name in os.listdir(annotation_path) if name.endswith("pkl")
-    ]
-    predictionFiles = [
-        name for name in os.listdir(prediction_path) if name.endswith("pkl")
-    ]
+    import store_v10
+
+    v10_mode = store_v10.is_store_dir(prediction_path) and store_v10.is_store_dir(
+        annotation_path
+    )
+    if v10_mode:
+        pred_manifest = store_v10.open_store(prediction_path)
+        ann_manifest = store_v10.open_store(annotation_path)
+        pred_ids = [
+            sid
+            for sid, sec in (pred_manifest.get("sections") or {}).items()
+            if "boxes" in (sec.get("roles") or {})
+        ]
+        ann_ids = [
+            sid
+            for sid, sec in (ann_manifest.get("sections") or {}).items()
+            if "labels" in (sec.get("roles") or {})
+        ]
+        predictionFiles = [f"Predictions_{sid}.pkl" for sid in pred_ids]
+        annotation_files = [f"Annotation_{sid}.pkl" for sid in ann_ids]
+    else:
+        annotation_files = [
+            name for name in os.listdir(annotation_path) if name.endswith("pkl")
+        ]
+        predictionFiles = [
+            name for name in os.listdir(prediction_path) if name.endswith("pkl")
+        ]
     allowed_slices = load_slice_list(args.slice_list.strip() or None)
 
     if allowed_slices is not None:
@@ -249,13 +270,33 @@ if __name__ == "__main__":
     for pName, aName in paired:
         sums[pName] = {}
         region_areas[pName] = {}
-        with open(prediction_path / pName, "rb") as predictionPkl, open(
-            annotation_path / aName, "rb"
-        ) as annotationPkl:
+        from contextlib import nullcontext
+
+        if v10_mode:
+            pred_cm = nullcontext()
+            ann_cm = nullcontext()
+        else:
+            pred_cm = open(prediction_path / pName, "rb")
+            ann_cm = open(annotation_path / aName, "rb")
+        with pred_cm as predictionPkl, ann_cm as annotationPkl:
             print(f"Counting {aName.split('.')[0]}...", flush=True)
-            predictions = pickle.load(predictionPkl)
-            predictions = [p for p in predictions]
-            annotation = pickle.load(annotationPkl)
+            if v10_mode:
+                stem = slice_stem_from_prediction_pkl(pName)
+                raw_boxes = store_v10.read_boxes(prediction_path, stem)
+                predictions = []
+                for ch in raw_boxes:
+                    det = type("V10Det", (), {})()
+                    det.boxes = ch["boxes"]
+                    det.scores = ch.get("scores") or []
+                    det.image_dimensions = tuple(ch["image_dimensions"])
+                    predictions.append(det)
+                annotation = store_v10.read_labels(
+                    annotation_path, slice_stem_from_annotation_pkl(aName)
+                )
+            else:
+                predictions = pickle.load(predictionPkl)
+                predictions = [p for p in predictions]
+                annotation = pickle.load(annotationPkl)
             if not predictions:
                 # An empty/corrupt prediction file must not abort the whole run.
                 print(
@@ -390,6 +431,11 @@ if __name__ == "__main__":
 
         writer = csv.writer(resultFile)
         writer.writerows(lines)
+    if v10_mode or str(output_path).endswith(".v10zarr"):
+        csv_text = (output_path / "count_results.csv").read_text(encoding="utf-8")
+        if not store_v10.is_store_dir(output_path):
+            store_v10.init_store(output_path, {"step": "count"})
+        store_v10.write_document(output_path, "count", "results", {"csv": csv_text})
     print("Done!", flush=True)
     from run_manifest import write_run_manifest
 

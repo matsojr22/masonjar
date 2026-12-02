@@ -56,6 +56,10 @@ def _atomic_write_bytes(dest: Path, data: bytes) -> None:
 
 
 def _atomic_write_png(dest: Path, arr: np.ndarray) -> None:
+    import v10_io
+
+    if v10_io.try_store_image(dest, arr, v10_io.role_from_path(dest)):
+        return
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + f".{os.getpid()}.tmp")
     if not cv2.imwrite(str(tmp), arr):
@@ -64,6 +68,10 @@ def _atomic_write_png(dest: Path, arr: np.ndarray) -> None:
 
 
 def _atomic_write_tiff(dest: Path, arr: np.ndarray) -> None:
+    import v10_io
+
+    if v10_io.try_store_image(dest, arr, "basic"):
+        return
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + f".{os.getpid()}.tmp")
     tiff.imwrite(str(tmp), arr)

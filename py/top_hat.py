@@ -151,7 +151,10 @@ def run_batch(args) -> int:
             img = load_grayscale_uint8(fpath)
             out = apply_tophat(img, radius, gamma)
             out_path = output_dir / fpath.name
-            tf.imwrite(str(out_path), out)
+            import v10_io
+
+            if not v10_io.try_store_image(out_path, out, "tophat", skip_if_complete=True):
+                tf.imwrite(str(out_path), out)
             written.append(fpath.name)
             print(f"LOG: tophat_done {fpath.name}", flush=True)
         except Exception as e:

@@ -488,8 +488,24 @@ if __name__ == "__main__":
                     if dapi_source_path_str:
                         pkg["dapi_source_path"] = dapi_source_path_str
 
-                with open(pkl_out, "wb") as f:
-                    pickle.dump(pkg, f)
+                import v10_io
+
+                roi_doc = {
+                    "roi": {
+                        f"{int(pt[0])},{int(pt[1])}": int(val)
+                        for pt, val in intensities[region].items()
+                    },
+                    "name": region_name,
+                }
+                if dapi_resized is not None and dapi_intensities[region]:
+                    roi_doc["dapi_roi"] = {
+                        f"{int(pt[0])},{int(pt[1])}": int(val)
+                        for pt, val in dapi_intensities[region].items()
+                    }
+                    roi_doc["channel_order_tif"] = ["DAPI", "signal"]
+                if not v10_io.try_store_document(pkl_out, "roi", roi_doc):
+                    with open(pkl_out, "wb") as f:
+                        pickle.dump(pkg, f)
                 slice_pkls_written += 1
                 total_pkls_written += 1
 

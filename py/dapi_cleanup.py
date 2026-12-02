@@ -134,7 +134,10 @@ def process_file(
         use_clahe=use_clahe,
     )
     out_file = output_path / (file_path.stem + ".png")
-    cv2.imwrite(str(out_file), result.astype(np.uint8))
+    import v10_io
+
+    if not v10_io.try_store_image(out_file, result.astype(np.uint8), "dapi"):
+        cv2.imwrite(str(out_file), result.astype(np.uint8))
 
 
 def main() -> None:

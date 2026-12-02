@@ -31,6 +31,16 @@ function readVersion() {
 	return pkg.version;
 }
 
+function publishingAllowed(version) {
+	if (typeof version !== "string" || version.length === 0) {
+		return false;
+	}
+	if (version.indexOf("-") >= 0 || version.indexOf("alpha") >= 0) {
+		return false;
+	}
+	return true;
+}
+
 function parseArgs(argv) {
 	const opts = { allPlatforms: false, dryRun: false, prerelease: true };
 	for (let i = 2; i < argv.length; i++) {
@@ -301,6 +311,12 @@ function expandArtifactsWithSidecars(artifacts) {
 async function main() {
 	const opts = parseArgs(process.argv);
 	const version = readVersion();
+	if (!publishingAllowed(version)) {
+		console.error(
+			"publish-release refuses experimental version " + version + ".",
+		);
+		process.exit(1);
+	}
 	const tag = "v" + version;
 	const artifacts = expandArtifactsWithSidecars(
 		findArtifacts(version, opts.allPlatforms),
@@ -415,7 +431,14 @@ async function main() {
 	console.log("\nRelease URL: https://github.com/" + REPO + "/releases/tag/" + tag);
 }
 
-main().catch((err) => {
-	console.error(err.message || err);
-	process.exit(1);
-});
+if (require.main === module) {
+	main().catch((err) => {
+		console.error(err.message || err);
+		process.exit(1);
+	});
+}
+
+module.exports = {
+	publishingAllowed: publishingAllowed,
+	readVersion: readVersion,
+};

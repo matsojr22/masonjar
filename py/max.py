@@ -28,8 +28,12 @@ def process_file(file, outputDirectory, topHat=False, dendrite=False):
             raise ValueError(
                 f"Unsupported image with {img.ndim} dimensions (shape {img.shape})"
             )
-        # Save the processed image
-        cv2.imwrite(f"{outputDirectory}/{stem}.tif", projected)
+        out_path = f"{outputDirectory}/{stem}.tif"
+        import v10_io
+
+        if v10_io.try_store_image(out_path, projected, "max", skip_if_complete=True):
+            return True
+        cv2.imwrite(out_path, projected)
         return True
     except Exception as e:
         print(f"Failed to process {file}. Error: {e}", flush=True)

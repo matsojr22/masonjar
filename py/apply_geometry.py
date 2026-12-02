@@ -123,7 +123,13 @@ def transform_file(path: Path, ops: list) -> tuple[np.ndarray, np.ndarray]:
         transformed = np.stack(planes, axis=0)
     else:
         raise ValueError(f"Unsupported ndim={arr.ndim} for {path.name}")
-    _write_image_array(path, transformed)
+    import v10_io
+
+    applied = [op if isinstance(op, str) else op for op in (ops or [])]
+    if not v10_io.try_store_image(
+        path, transformed, v10_io.role_from_path(path), applied_ops=applied
+    ):
+        _write_image_array(path, transformed)
     return arr, transformed
 
 

@@ -5,6 +5,7 @@ var path = require("path");
 var { ipcRenderer } = require("electron");
 var homeDir = require("./home_dir");
 var pipelineRuns = require("./pipeline_runs");
+var storeV10 = require("./store_v10");
 
 var FILE_INDEX_VERSION = 2;
 var MANIFEST_V2 = 2;
@@ -408,6 +409,9 @@ function outputExistsForSlice(bundleRoot, stepId, sliceId, roles, activeRuns) {
 	if (!dir || !fs.existsSync(dir)) {
 		return false;
 	}
+	if (storeV10.isStoreDir(dir)) {
+		return storeSectionExists(dir, stepId, sliceId);
+	}
 	if (stepId === "align") {
 		var candidates = [
 			"Annotation_" + sliceId + ".pkl",
@@ -482,9 +486,47 @@ function outputExistsForSlice(bundleRoot, stepId, sliceId, roles, activeRuns) {
 	return false;
 }
 
+function storeHasRole(dir, sliceId, roleName) {
+	try {
+		var manifest = storeV10.readManifest(dir);
+		var section = manifest.sections && manifest.sections[sliceId];
+		if (!section || !section.roles) {
+			return false;
+		}
+		if (!roleName) {
+			return Object.keys(section.roles).length > 0;
+		}
+		return !!section.roles[roleName];
+	} catch (_err) {
+		return false;
+	}
+}
+
+function storeSectionExists(dir, stepId, sliceId) {
+	if (stepId === "align") {
+		return storeHasRole(dir, sliceId, "labels");
+	}
+	if (stepId === "detect") {
+		return storeHasRole(dir, sliceId, "boxes");
+	}
+	if (stepId === "intensity") {
+		return storeHasRole(dir, sliceId, "roi");
+	}
+	if (stepId === "count" || stepId === "collate") {
+		return storeHasRole(dir, "results", "count");
+	}
+	if (stepId === "max" || stepId === "sharpen" || stepId === "tophat" || stepId === "basic") {
+		return storeHasRole(dir, sliceId, null);
+	}
+	return storeHasRole(dir, sliceId, null);
+}
+
 function predictionPklExistsForSlice(predLeafDir, sliceId) {
 	if (!predLeafDir || !sliceId || !fs.existsSync(predLeafDir)) {
 		return false;
+	}
+	if (storeV10.isStoreDir(predLeafDir)) {
+		return storeHasRole(predLeafDir, sliceId, "boxes");
 	}
 	var direct = path.join(predLeafDir, "Predictions_" + sliceId + ".pkl");
 	if (fs.existsSync(direct)) {
@@ -1129,6 +1171,9 @@ function filesInLeafDir(absDir, role) {
 	if (!absDir || !fs.existsSync(absDir)) {
 		return out;
 	}
+	if (storeV10.isStoreDir(absDir)) {
+		return out;
+	}
 	var entries;
 	try {
 		entries = fs.readdirSync(absDir, { withFileTypes: true });
@@ -1227,6 +1272,15 @@ function buildFileIndex(bundleRoot, roles, options) {
 			var params = parametersFromManifest(manifest);
 			var sourceLeafRel = sourceLeafFromManifest(manifest);
 			var sectionFiles = {};
+			if (storeV10.isStoreDir(leaf.abs)) {
+				var storeRows = storeV10.indexRows(leaf.abs, bundleRoot, leaf);
+				for (var sr = 0; sr < storeRows.length; sr++) {
+					files.push(storeRows[sr]);
+					if (storeRows[sr].sliceId && !sectionFiles[storeRows[sr].sliceId]) {
+						sectionFiles[storeRows[sr].sliceId] = storeRows[sr].relPath;
+					}
+				}
+			}
 			var absFiles = filesInLeafDir(leaf.abs, leaf.role);
 			for (var a = 0; a < absFiles.length; a++) {
 				var abs = absFiles[a];

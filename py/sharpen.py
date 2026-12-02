@@ -368,7 +368,10 @@ def run_batch(args) -> int:
             out = sharpen_image(raw, radius, amount, equalize)
             stats_out = _image_stats(out)
             out_path = output_path / fpath.name
-            tiff.imwrite(str(out_path), out)
+            import v10_io
+
+            if not v10_io.try_store_image(out_path, out, "sharpen", skip_if_complete=True):
+                tiff.imwrite(str(out_path), out)
             written.append(fpath.name)
             print(
                 "LOG: sharpen_output "

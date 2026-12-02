@@ -3,6 +3,7 @@
 var fs = require("fs");
 var path = require("path");
 var crypto = require("crypto");
+var storeV10 = require("./store_v10");
 
 function projectModule() {
 	return require("./project");
@@ -861,11 +862,9 @@ function resolvePathsForBundleStep(bundleRoot, roles, processing, stepId) {
 		var key = keys[i];
 		var role = cfg.scriptRoles[key];
 		if (key === "outdir") {
-			out[key] = resolveActiveRunLeafAbsForBundle(
+			out[key] = v10StoreOutput(
 				bundleRoot,
-				roles,
-				processing,
-				role,
+				resolveActiveRunLeafAbsForBundle(bundleRoot, roles, processing, role),
 			);
 		} else {
 			out[key] = resolveInputLeafAbsForStepBundle(
@@ -880,9 +879,33 @@ function resolvePathsForBundleStep(bundleRoot, roles, processing, stepId) {
 	return out;
 }
 
+function v10StoreOutput(bundleRoot, absPath) {
+	if (!absPath) {
+		return absPath;
+	}
+	var layout = "";
+	try {
+		var proj = projectModule().readProjectJson(bundleRoot);
+		layout = proj && proj.layout;
+	} catch (_err) {
+		layout = "";
+	}
+	if (layout !== storeV10.LAYOUT) {
+		return absPath;
+	}
+	var text = String(absPath);
+	if (text.toLowerCase().endsWith(".v10zarr")) {
+		return text;
+	}
+	return text.replace(/[\\/]+$/, "") + ".v10zarr";
+}
+
 function hasRunMarkers(dirPath, stepId) {
 	if (!dirPath || !fs.existsSync(dirPath)) {
 		return false;
+	}
+	if (storeV10.isStoreDir(dirPath)) {
+		return true;
 	}
 	if (fs.existsSync(path.join(dirPath, "run_manifest.json"))) {
 		return true;

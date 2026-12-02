@@ -52,9 +52,33 @@ def _sparse_roi_to_crops(
     return dapi_crop, signal_crop
 
 
+def _roi_from_document(doc: dict) -> dict:
+    def parse(raw):
+        out = {}
+        for key, value in (raw or {}).items():
+            y, x = str(key).split(",")
+            out[(int(y), int(x))] = value
+        return out
+
+    return {
+        "roi": parse(doc.get("roi")),
+        "name": doc.get("name"),
+        "dapi_roi": parse(doc.get("dapi_roi")),
+    }
+
+
 def export_pkl_to_tif(pkl_path: Path, out_dir: Path) -> Path:
-    with open(pkl_path, "rb") as f:
-        package = pickle.load(f)
+    import store_v10
+    import v10_io
+
+    store = v10_io.find_store(pkl_path)
+    if store is not None and store_v10.is_store_dir(store):
+        package = _roi_from_document(
+            store_v10.read_document(store, "roi", v10_io.section_id_from_name(pkl_path))
+        )
+    else:
+        with open(pkl_path, "rb") as f:
+            package = pickle.load(f)
     roi = package.get("roi")
     name = package.get("name")
     dapi_roi = package.get("dapi_roi")

@@ -265,6 +265,27 @@ def _shape_desc(arr: np.ndarray) -> str:
     return f"ndim={arr.ndim} {arr.dtype}"
 
 
+def _apply_mask_to_store_section(store, path, keep_mask, bg_override) -> str:
+    import store_v10
+    import v10_io
+
+    role = v10_io.role_from_path(path)
+    section_id = v10_io.section_id_from_name(path)
+    arr = store_v10.read_section(store, role, section_id)
+    bg = resolve_apply_bg(bg_override)
+    if arr.ndim == 2:
+        out = apply_keep_mask_to_plane(arr, keep_mask, bg)
+    elif arr.ndim == 3:
+        out = np.stack(
+            [apply_keep_mask_to_plane(arr[z], keep_mask, bg) for z in range(arr.shape[0])],
+            axis=0,
+        )
+    else:
+        raise ValueError(f"Unsupported ndim={arr.ndim} for {path.name}")
+    v10_io.try_store_image(path, out, role)
+    return _shape_desc(out)
+
+
 def _apply_mask_to_file(
     path: Path,
     keep_mask: np.ndarray,
@@ -274,6 +295,13 @@ def _apply_mask_to_file(
     parts = {p.lower() for p in path.parts}
     if "00_dapi" in parts and path.suffix.lower() != ".png":
         raise ValueError(f"00_dapi accepts PNG only, not {path}")
+
+    import store_v10
+    import v10_io
+
+    store = v10_io.find_store(path)
+    if store is not None and store_v10.is_store_dir(store) and not path.is_file():
+        return _apply_mask_to_store_section(store, path, keep_mask, bg_override)
 
     if path.suffix.lower() == ".png":
         arr = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
@@ -285,7 +313,10 @@ def _apply_mask_to_file(
             raise ValueError(f"Unsupported ndim for {path.name}") from exc
         bg = resolve_apply_bg(bg_override)
         out = apply_keep_mask_to_plane(arr, keep_mask, bg)
-        cv2.imwrite(str(path), out)
+        import v10_io
+
+        if not v10_io.try_store_image(path, out, v10_io.role_from_path(path)):
+            cv2.imwrite(str(path), out)
         desc = _shape_desc(out)
         del arr, out
         return desc

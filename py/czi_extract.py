@@ -153,6 +153,10 @@ def write_pipeline_tiff(path: Path, arr, bit_depth: int) -> None:
         scale_max = _uint16_peak(work)
         emit_log(f"  LOG: uint16_to_uint8 stack linear scale peak={scale_max}")
     out = coerce_stack_depth(arr, bit_depth, scale_max=scale_max)
+    import v10_io
+
+    if v10_io.try_store_image(path, out, v10_io.role_from_path(path)):
+        return
     tiff.imwrite(str(path), out, photometric="minisblack")
 
 
@@ -393,6 +397,10 @@ def _path_under_00_dapi(preview_path: Path) -> bool:
 def _write_preview_array(preview, preview_path: Path) -> None:
     if _path_under_00_dapi(preview_path) and preview_path.suffix.lower() != ".png":
         raise ValueError(f"00_dapi accepts PNG only, not {preview_path}")
+    import v10_io
+
+    if v10_io.find_store(preview_path) is not None:
+        return
     preview_path.parent.mkdir(parents=True, exist_ok=True)
     if _is_low_res_preview_path(preview_path):
         cv2.imwrite(str(preview_path), preview)

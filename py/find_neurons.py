@@ -600,13 +600,31 @@ if __name__ == "__main__":
             ]
             if not args.qc_only:
                 bbox_path = Path(output_dir) / f"BBoxes_{stripped}.png"
-                export_bboxes(img, bboxes, bbox_path)
+                import v10_io
+
+                drawn = img.copy()
+                for box in bboxes:
+                    x1, y1, x2, y2 = [int(b) for b in box]
+                    cv2.rectangle(drawn, (x1, y1), (x2, y2), (0, 0, 255), 2)
+                if not v10_io.try_store_image(bbox_path, drawn, "bboxes"):
+                    export_bboxes(img, bboxes, bbox_path)
 
         if args.qc_only:
             written += 1
         else:
-            with open(output_dir / f"Predictions_{stripped}.pkl", "wb") as f:
-                pickle.dump(predictions, f)
+            pred_path = output_dir / f"Predictions_{stripped}.pkl"
+            import v10_io
+
+            boxes_doc = [
+                {
+                    "boxes": [[float(v) for v in box] for box in bboxes],
+                    "scores": [float(s) for s in scores],
+                    "image_dimensions": [int(height), int(width)],
+                }
+            ]
+            if not v10_io.try_store_boxes(pred_path, boxes_doc):
+                with open(pred_path, "wb") as f:
+                    pickle.dump(predictions, f)
             written += 1
         print(
             f"SLICE_DONE:{file_index + 1}/{n_files}:{file}",

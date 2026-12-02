@@ -1828,17 +1828,17 @@ class AlignmentController:
             stripped_filename = filename.split(".")
             stripped_filename = ".".join(stripped_filename[:-1])
 
-            cv2.imwrite(
-                str(Path(self.output_path) / f"Atlas_{stripped_filename}.png"),
-                warped_atlas,
-            )
+            atlas_path = Path(self.output_path) / f"Atlas_{stripped_filename}.png"
+            import v10_io
+
+            if not v10_io.try_store_image(atlas_path, warped_atlas, "atlas"):
+                cv2.imwrite(str(atlas_path), warped_atlas)
             color_label = add_outlines(warped_labels, color_label)
             # make label rgb
             color_label = cv2.cvtColor(color_label, cv2.COLOR_BGR2RGB)
-            cv2.imwrite(
-                str(Path(self.output_path) / f"Label_{stripped_filename}.png"),
-                color_label,
-            )
+            label_png = Path(self.output_path) / f"Label_{stripped_filename}.png"
+            if not v10_io.try_store_image(label_png, color_label, "label"):
+                cv2.imwrite(str(label_png), color_label)
 
             # convert sample to color
             sample = cv2.cvtColor(sample, cv2.COLOR_GRAY2RGB)
@@ -1851,15 +1851,14 @@ class AlignmentController:
                 0,
             )
 
-            cv2.imwrite(
-                str(Path(self.output_path) / f"Composite_{stripped_filename}.png"),
-                composite,
-            )
+            composite_path = Path(self.output_path) / f"Composite_{stripped_filename}.png"
+            if not v10_io.try_store_image(composite_path, composite, "composite"):
+                cv2.imwrite(str(composite_path), composite)
 
-            with open(
-                Path(self.output_path) / f"Annotation_{stripped_filename}.pkl", "wb"
-            ) as f:
-                pickle.dump(warped_labels, f)
+            annotation_path = Path(self.output_path) / f"Annotation_{stripped_filename}.pkl"
+            if not v10_io.try_store_labels(annotation_path, warped_labels):
+                with open(annotation_path, "wb") as f:
+                    pickle.dump(warped_labels, f)
             warp_ok.append(slice_stem)
 
         from run_manifest import write_run_manifest

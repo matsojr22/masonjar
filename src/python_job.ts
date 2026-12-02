@@ -853,6 +853,10 @@ function makeHandle(record: JobRecord, homeDir: string): PythonJobHandle {
  * or use handle.pyshell when via==="shell" (e.g. pyshell.send).
  */
 export function runPythonJob(opts: RunPythonJobOptions): PythonJobHandle {
+  const gate = require("./js/grant_v10.js");
+  if (gate.jobNeedsGrant(opts.args)) {
+    gate.assertCanRunJob();
+  }
   if (useWorkerFor(opts.script, opts.forceShell)) {
     return runViaWorker(opts);
   }

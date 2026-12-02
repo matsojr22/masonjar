@@ -92,6 +92,22 @@ def collate_counts(input_dir: str, structures_path: str, output_dir: str, region
     wanted = _norm_acronyms(region_filter)
 
     csv_files = sorted(input_path.rglob("count_results.csv"))
+    import store_v10
+
+    for manifest_path in input_path.rglob("manifest.json"):
+        store = manifest_path.parent
+        if not store_v10.is_store_dir(store):
+            continue
+        try:
+            doc = store_v10.read_document(store, "count", "results")
+        except store_v10.StoreV10Error:
+            continue
+        if isinstance(doc, dict) and doc.get("csv"):
+            shadow = store / "count_results.csv"
+            if not shadow.is_file():
+                shadow.write_text(doc["csv"], encoding="utf-8")
+            if shadow not in csv_files:
+                csv_files.append(shadow)
     print(f"Found {len(csv_files)} count_results.csv file(s) under {input_path}", flush=True)
     if not csv_files:
         print("No count_results.csv files found to collate.", flush=True)
